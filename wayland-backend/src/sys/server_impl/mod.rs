@@ -1099,6 +1099,15 @@ impl<D: 'static> ErasedState for State<D> {
             return Err(InvalidId);
         }
 
+        // The object itself can still be alive while its client is already
+        // being destroyed (e.g. from a resource destructor during
+        // `wl_client_destroy`). In that case the event cannot be delivered,
+        // so report it as an invalid ID instead of unwrapping the lookup.
+        let sender_client = match self.get_client(id.clone()) {
+            Ok(client) => client,
+            Err(err) => return Err(err),
+        };
+
         // check that the argument list is valid
         let message_desc = match id.interface.events.get(opcode as usize) {
             Some(msg) => msg,
@@ -1139,9 +1148,14 @@ impl<D: 'static> ErasedState for State<D> {
                             return Err(InvalidId);
                         }
                         // check that the object belongs to the right client
-                        if self.get_client(id.clone()).unwrap().id.ptr
-                            != self.get_client(o.id.clone()).unwrap().id.ptr
-                        {
+                        let arg_client = match self.get_client(o.id.clone()) {
+                            Ok(client) => client,
+                            Err(_) => {
+                                unsafe { free_arrays(message_desc.signature, &argument_list) };
+                                return Err(InvalidId);
+                            }
+                        };
+                        if sender_client.id.ptr != arg_client.id.ptr {
                             panic!("Attempting to send an event with objects from wrong client.");
                         }
                         if !same_interface(next_interface, o.id.interface) {
@@ -1165,9 +1179,14 @@ impl<D: 'static> ErasedState for State<D> {
                             return Err(InvalidId);
                         }
                         // check that the object belongs to the right client
-                        if self.get_client(id.clone()).unwrap().id.ptr
-                            != self.get_client(o.id.clone()).unwrap().id.ptr
-                        {
+                        let arg_client = match self.get_client(o.id.clone()) {
+                            Ok(client) => client,
+                            Err(_) => {
+                                unsafe { free_arrays(message_desc.signature, &argument_list) };
+                                return Err(InvalidId);
+                            }
+                        };
+                        if sender_client.id.ptr != arg_client.id.ptr {
                             panic!("Attempting to send an event with objects from wrong client.");
                         }
                         let child_interface = match message_desc.child_interface {

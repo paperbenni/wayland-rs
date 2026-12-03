@@ -55,6 +55,7 @@ mod interfaces {
     );
 }
 
+mod dead_client;
 mod destroy_object;
 mod destructors;
 mod many_args;
